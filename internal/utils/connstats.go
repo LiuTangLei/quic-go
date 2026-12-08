@@ -9,8 +9,8 @@ type ConnectionStats struct {
 	PacketsSent                  atomic.Uint64
 	BytesReceived                atomic.Uint64
 	PacketsReceived              atomic.Uint64
-	BytesLost                    atomic.Uint64
-	PacketsLost                  atomic.Uint64
+	BytesLost                    atomic.Int64
+	PacketsLost                  atomic.Int64
 	CongestionWindow             atomic.Uint64
 	BytesInFlight                atomic.Uint64
 	BBRState                     atomic.Uint32 // 0 unknown; otherwise BBRv3 mode + 1

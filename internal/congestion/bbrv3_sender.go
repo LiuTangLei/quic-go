@@ -179,8 +179,7 @@ func NewBBRv3Sender(clock Clock, rttStats *utils.RTTStats, size protocol.ByteCou
 	b.hasRTTSample = b.minRtt > 0
 	b.setMode(bbrv3Startup)
 	b.initPacingRate()
-	b.pacer = newPacer()
-	b.pacer.SetMaxDatagramSize(size)
+	b.pacer = newPacer(size)
 	b.updateControl(0)
 	return b
 }
@@ -374,8 +373,6 @@ func (b *bbrv3Sender) OnCongestionEvent(number protocol.PacketNumber, lostBytes,
 	if !state.isValid {
 		return
 	}
-	b.connStats.PacketsLost.Add(1)
-	b.connStats.BytesLost.Add(uint64(size))
 	b.bytesInFlight = max(0, priorInFlight-size)
 	if b.liveFlightStats {
 		b.bytesInFlight = protocol.ByteCount(b.connStats.BytesInFlight.Load())

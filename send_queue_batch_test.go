@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/quic-go/quic-go/internal/protocol"
+	"github.com/quic-go/quic-go/internal/udp"
 )
 
 type sizedBatchTestConn struct {
@@ -32,7 +33,7 @@ func TestSendQueueNegotiatedCapacity(t *testing.T) {
 				if q.WouldBlock() {
 					t.Fatal("premature backpressure")
 				}
-				b := getPacketBuffer()
+				b := udp.GetPacketBuffer()
 				b.Data = append(b.Data[:0], byte(i))
 				q.Send(b, 0, protocol.ECNUnsupported)
 			}
@@ -83,7 +84,7 @@ func TestSendQueueReadyBatch(t *testing.T) {
 		c := &batchTestConn{}
 		q := newSendQueue(c)
 		for i := 0; i < count; i++ {
-			b := getPacketBuffer()
+			b := udp.GetPacketBuffer()
 			b.Data = append(b.Data[:0], byte(i), byte(i+1))
 			q.Send(b, 0, protocol.ECNUnsupported)
 		}
@@ -113,7 +114,7 @@ func TestSendQueueBatchWriteError(t *testing.T) {
 	c := &batchTestConn{failure: want}
 	q := newSendQueue(c)
 	for i := 0; i < 2; i++ {
-		b := getPacketBuffer()
+		b := udp.GetPacketBuffer()
 		b.Data = append(b.Data[:0], byte(i))
 		q.Send(b, 0, protocol.ECNUnsupported)
 	}
@@ -129,7 +130,7 @@ func TestSendQueueBatchKeepsOOBWritesSeparate(t *testing.T) {
 	c := &batchTestConn{}
 	q := newSendQueue(c)
 	for i := 0; i < 3; i++ {
-		b := getPacketBuffer()
+		b := udp.GetPacketBuffer()
 		b.Data = append(b.Data[:0], byte(i))
 		ecn := protocol.ECNUnsupported
 		if i == 1 {

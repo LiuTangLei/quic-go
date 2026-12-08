@@ -57,7 +57,6 @@ func TestBBRv3DefaultSeededHandshakeLoss(t *testing.T) {
 						defer clientSocket.Close()
 						serverSocket := n.NewEndpoint(serverAddr, settings)
 						defer serverSocket.Close()
-						require.NoError(t, n.Start())
 						defer n.Close()
 						tr := &quic.Transport{Conn: serverSocket, VerifySourceAddress: func(net.Addr) bool { return retry }}
 						defer tr.Close()

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/quic-go/quic-go/internal/protocol"
+	"github.com/quic-go/quic-go/internal/udp"
 )
 
 func TestSendQueueScratchReleased(t *testing.T) {
@@ -17,7 +18,7 @@ func TestSendQueueScratchReleased(t *testing.T) {
 			for _, n := range []int{32, count} {
 				entries := make([]queueEntry, n)
 				for i := range entries {
-					p := getPacketBuffer()
+					p := udp.GetPacketBuffer()
 					p.Data = append(p.Data[:0], byte(i))
 					entries[i] = queueEntry{buf: p, ecn: protocol.ECNUnsupported}
 				}
@@ -51,7 +52,7 @@ func BenchmarkSendQueueReadyWrite(b *testing.B) {
 			b.ResetTimer()
 			for b.Loop() {
 				for i := range entries {
-					p := getPacketBuffer()
+					p := udp.GetPacketBuffer()
 					p.Data = p.Data[:1200]
 					entries[i] = queueEntry{buf: p, ecn: protocol.ECNUnsupported}
 				}

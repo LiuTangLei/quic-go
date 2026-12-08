@@ -111,7 +111,7 @@ func TestEarlyDatagramsOnlyHeldByAcceptingSide(t *testing.T) {
 // delivered once the stream is tracked, ahead of later datagrams.
 func TestServerDeliversDatagramThatPrecedesItsStream(t *testing.T) {
 	clientConn, serverConn := newConnPair(t, withDatagrams())
-	conn := newRawConn(serverConn, true, nil, nopControlStrHandler, nil, nil)
+	conn := newRawConn(serverConn, true, 0, nil, nopControlStrHandler, nil, nil)
 	conn.early.enabled = true // as newServerConn does
 
 	b := quicvarint.Append(nil, streamTypeControlStream)
@@ -153,7 +153,7 @@ func TestServerDeliversDatagramThatPrecedesItsStream(t *testing.T) {
 // therefore does not prove that an accepted lower ID was skipped or closed.
 func TestAcceptedLowerStreamEarlyDatagramSurvivesLaterHandler(t *testing.T) {
 	client, server := newConnPair(t, withDatagrams())
-	conn := newRawConn(server, true, func() {}, nopControlStrHandler, nil, nil)
+	conn := newRawConn(server, true, 0, func() {}, nopControlStrHandler, nil, nil)
 	conn.early.enabled = true
 	for range 2 {
 		str, err := client.OpenStream()

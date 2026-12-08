@@ -57,7 +57,7 @@ func TestBBRBatchLossDoesNotSkipDrain(t *testing.T) {
 		b.OnCongestionEvent(pn, 1200, 12_000)
 	}
 	require.Less(t, b.pacingGain, 1.0, "one ACK's losses must not advance multiple phases")
-	require.EqualValues(t, 5, b.connStats.PacketsLost.Load())
+	require.Equal(t, protocol.ByteCount(5*1200), b.sampler.totalBytesLost)
 }
 
 func TestBBRECNDoesNotCountAsPacketLoss(t *testing.T) {

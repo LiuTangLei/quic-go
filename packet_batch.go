@@ -3,6 +3,8 @@ package quic
 import (
 	"context"
 	"net"
+
+	"github.com/quic-go/quic-go/internal/udp"
 )
 
 // PacketBatchWriter is an optional capability of a non-OOB net.PacketConn.
@@ -33,10 +35,8 @@ type PacketBatchSizer interface {
 }
 
 func (c *sconn) batchSize() int {
-	if basic, ok := c.rawConn.(*basicConn); ok {
-		if writer, ok := basic.PacketConn.(PacketBatchSizer); ok {
-			return writer.MaxPacketBatchSize()
-		}
+	if writer, ok := udp.BasicPacketConn(c.Conn).(PacketBatchSizer); ok {
+		return writer.MaxPacketBatchSize()
 	}
 	return sendQueueCapacity
 }
@@ -45,11 +45,7 @@ func (c *sconn) batchSize() int {
 // Kernel GSO continues to use its existing path. The remote endpoint snapshot
 // is taken once per batch, as it is for one ordinary Write call.
 func (c *sconn) batchWriter() func([][]byte) error {
-	basic, ok := c.rawConn.(*basicConn)
-	if !ok {
-		return nil
-	}
-	writer, ok := basic.PacketConn.(PacketBatchWriter)
+	writer, ok := udp.BasicPacketConn(c.Conn).(PacketBatchWriter)
 	if !ok {
 		return nil
 	}
@@ -60,11 +56,7 @@ func (c *sconn) batchWriter() func([][]byte) error {
 }
 
 func (c *sconn) contextBatchWriter() func(context.Context, [][]byte) error {
-	basic, ok := c.rawConn.(*basicConn)
-	if !ok {
-		return nil
-	}
-	writer, ok := basic.PacketConn.(ContextPacketBatchWriter)
+	writer, ok := udp.BasicPacketConn(c.Conn).(ContextPacketBatchWriter)
 	if !ok {
 		return nil
 	}

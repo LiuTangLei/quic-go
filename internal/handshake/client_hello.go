@@ -109,7 +109,15 @@ func (c *browserQUICConn) Start(ctx context.Context) error {
 	if err := c.c.ApplyPreset(p); err != nil {
 		return err
 	}
-	c.c.SetTransportParameters(c.params)
+	// uTLS now writes SetTransportParameters into the preset extension too.
+	// Supply the same real parameters, shuffled with the one reserved value,
+	// to both its QUIC state and the emitted ClientHello.
+	for _, ext := range p.Extensions {
+		if params, ok := ext.(*utls.QUICTransportParametersExtension); ok {
+			c.c.SetTransportParameters(params.TransportParameters.Marshal())
+			break
+		}
+	}
 	return translateTLSError(c.c.Start(ctx))
 }
 
@@ -139,6 +147,9 @@ func (c *browserQUICConn) NextEvent() tls.QUICEvent {
 	switch e.Kind {
 	case utls.QUICNoEvent:
 		out.Kind = tls.QUICNoEvent
+	case utls.QUICErrorEvent:
+		out.Kind = tls.QUICErrorEvent
+		out.Err = translateTLSError(e.Err)
 	case utls.QUICSetReadSecret:
 		out.Kind = tls.QUICSetReadSecret
 	case utls.QUICSetWriteSecret:
@@ -209,7 +220,24 @@ func (*browserQUICConn) SendSessionTicket(tls.QUICSessionTicketOptions) error {
 // state using unsafe. Conn.ExportKeyingMaterial preserves it through the public
 // connection API. Public certificate fields and callbacks keep their types.
 func standardConnectionState(s utls.ConnectionState) tls.ConnectionState {
-	return tls.ConnectionState{Version: s.Version, HandshakeComplete: s.HandshakeComplete, DidResume: s.DidResume, CipherSuite: s.CipherSuite, NegotiatedProtocol: s.NegotiatedProtocol, NegotiatedProtocolIsMutual: s.NegotiatedProtocolIsMutual, ServerName: s.ServerName, PeerCertificates: s.PeerCertificates, VerifiedChains: s.VerifiedChains, SignedCertificateTimestamps: s.SignedCertificateTimestamps, OCSPResponse: s.OCSPResponse, TLSUnique: s.TLSUnique}
+	return tls.ConnectionState{
+		Version:                     s.Version,
+		HandshakeComplete:           s.HandshakeComplete,
+		DidResume:                   s.DidResume,
+		CipherSuite:                 s.CipherSuite,
+		CurveID:                     tls.CurveID(s.CurveID),
+		NegotiatedProtocol:          s.NegotiatedProtocol,
+		NegotiatedProtocolIsMutual:  s.NegotiatedProtocolIsMutual,
+		ServerName:                  s.ServerName,
+		PeerCertificates:            s.PeerCertificates,
+		VerifiedChains:              s.VerifiedChains,
+		SignedCertificateTimestamps: s.SignedCertificateTimestamps,
+		OCSPResponse:                s.OCSPResponse,
+		TLSUnique:                   s.TLSUnique,
+		ECHAccepted:                 s.ECHAccepted,
+		HelloRetryRequest:           s.HelloRetryRequest,
+		LocalCertificate:            s.LocalCertificate,
+	}
 }
 func translateTLSError(err error) error {
 	if err == nil {

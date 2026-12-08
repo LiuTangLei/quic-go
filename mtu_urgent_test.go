@@ -12,6 +12,7 @@ import (
 	mockackhandler "github.com/quic-go/quic-go/internal/mocks/ackhandler"
 	"github.com/quic-go/quic-go/internal/monotime"
 	"github.com/quic-go/quic-go/internal/protocol"
+	"github.com/quic-go/quic-go/internal/udp"
 	"github.com/quic-go/quic-go/internal/wire"
 	"github.com/quic-go/quic-go/qlog"
 	"github.com/stretchr/testify/require"
@@ -88,6 +89,7 @@ func TestMTUUrgentOnlyLargerOrdinaryLossRequestsConfirmation(t *testing.T) {
 func TestPackPTOProbeTemporaryBudgetRetainsDatagramFIFO(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	tp := newTestPacketPacker(t, ctrl, protocol.PerspectiveServer)
+	tp.packer.SetMaxDatagramFrameSize(wire.MaxDatagramSize)
 	tp.sealingManager.EXPECT().Get1RTTSealer().Return(newMockShortHeaderSealer(ctrl), nil).Times(2)
 	tp.ackFramer.EXPECT().GetAckFrame(protocol.Encryption1RTT, gomock.Any(), gomock.Any()).Times(2)
 	tp.pnManager.EXPECT().PeekPacketNumber(protocol.PacketNumberSpaceAppData).Return(protocol.PacketNumber(42), protocol.PacketNumberLen2).Times(2)
@@ -125,21 +127,21 @@ func TestMTUUrgentBaseFeedbackIsNormallyAccounted(t *testing.T) {
 	tc := newServerTestConnection(t, ctrl, nil, false, connectionOptHandshakeConfirmed(), connectionOptSentPacketHandler(h), connectionOptSender(sender))
 	f, now := promotedWriteErrorFinder(t)
 	tc.conn.mtuDiscoverer = f
-	tc.conn.peerParams = &wire.TransportParameters{}
+	tc.conn.peerParams.Store(&wire.TransportParameters{})
 	f.requestConfirmation()
 	now = now.Add(5 * f.rttStats.SmoothedRTT())
 	probeTarget(t, f, now)
 	now = now.Add(5 * f.rttStats.SmoothedRTT())
-	b := getPacketBuffer()
+	b := udp.GetPacketBuffer()
 	b.Data = b.Data[:1200]
-	tc.packer.EXPECT().PackMTUProbePacket(gomock.Any(), protocol.ByteCount(1200), protocol.Version1).DoAndReturn(func(ping ackhandler.Frame, _ protocol.ByteCount, _ protocol.Version) (shortHeaderPacket, *packetBuffer, error) {
+	tc.packer.EXPECT().PackMTUProbePacket(gomock.Any(), protocol.ByteCount(1200), protocol.Version1).DoAndReturn(func(ping ackhandler.Frame, _ protocol.ByteCount, _ protocol.Version) (shortHeaderPacket, *udp.PacketBuffer, error) {
 		require.IsType(t, &wire.PingFrame{}, ping.Frame)
 		return shortHeaderPacket{PacketNumber: 42, Length: 1200, Frames: []ackhandler.Frame{ping}, IsPathMTUProbePacket: true}, b, nil
 	})
 	h.EXPECT().SendMode(now).Return(ackhandler.SendAny)
 	h.EXPECT().ECNMode(true).Return(protocol.ECNNon)
 	h.EXPECT().SentPacket(now, protocol.PacketNumber(42), protocol.InvalidPacketNumber, gomock.Any(), gomock.Any(), protocol.Encryption1RTT, protocol.ECNNon, protocol.ByteCount(1200), false, false)
-	sender.EXPECT().Send(b, uint16(0), protocol.ECNNon).Do(func(buf *packetBuffer, _ uint16, _ protocol.ECN) { buf.Release() })
+	sender.EXPECT().Send(b, uint16(0), protocol.ECNNon).Do(func(buf *udp.PacketBuffer, _ uint16, _ protocol.ECN) { buf.Release() })
 	require.NoError(t, tc.conn.triggerSending(now))
 	require.True(t, f.baseFeedbackSent)
 }
@@ -153,7 +155,7 @@ func TestMTUUrgentBaseFeedbackHonorsCongestionAndPacing(t *testing.T) {
 			tc := newServerTestConnection(t, ctrl, nil, false, connectionOptHandshakeConfirmed(), connectionOptSentPacketHandler(h), connectionOptSender(sender))
 			f, now := promotedWriteErrorFinder(t)
 			tc.conn.mtuDiscoverer = f
-			tc.conn.peerParams = &wire.TransportParameters{}
+			tc.conn.peerParams.Store(&wire.TransportParameters{})
 			f.requestConfirmation()
 			now = now.Add(5 * f.rttStats.SmoothedRTT())
 			probeTarget(t, f, now)
@@ -181,7 +183,7 @@ func TestMTUUrgentTimerDoesNotPreemptPacing(t *testing.T) {
 		tc := newServerTestConnection(t, ctrl, nil, false, connectionOptHandshakeConfirmed(), connectionOptSentPacketHandler(h))
 		f, _ := promotedWriteErrorFinder(t)
 		tc.conn.mtuDiscoverer = f
-		tc.conn.peerParams = &wire.TransportParameters{}
+		tc.conn.peerParams.Store(&wire.TransportParameters{})
 		f.lastProbeTime = monotime.Now()
 		f.requestConfirmation()
 		h.EXPECT().GetLossDetectionTimeout().Return(monotime.Time(0))
@@ -238,6 +240,7 @@ func TestMTUUrgentExpiredDeadlineDoesNotSpinWhileBlocked(t *testing.T) {
 func TestPackPTOTemporaryBudgetStillSplitsReliableFrames(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	tp := newTestPacketPacker(t, ctrl, protocol.PerspectiveServer)
+	tp.packer.SetMaxDatagramFrameSize(wire.MaxDatagramSize)
 	tp.sealingManager.EXPECT().Get1RTTSealer().Return(newMockShortHeaderSealer(ctrl), nil)
 	tp.ackFramer.EXPECT().GetAckFrame(protocol.Encryption1RTT, gomock.Any(), false)
 	tp.pnManager.EXPECT().PeekPacketNumber(protocol.PacketNumberSpaceAppData).Return(protocol.PacketNumber(42), protocol.PacketNumberLen2)

@@ -128,7 +128,7 @@ func newCubicSender(
 		congestionWindow:           initialCongestionWindow,
 		slowStartThreshold:         protocol.MaxByteCount,
 		cubic:                      NewCubic(clock),
-		pacer:                      newPacer(),
+		pacer:                      newPacer(initialMaxDatagramSize),
 		clock:                      clock,
 		reno:                       reno,
 		qlogger:                    qlogger,
@@ -231,9 +231,6 @@ func (c *cubicSender) OnPacketAcked(
 
 func (c *cubicSender) OnCongestionEvent(packetNumber protocol.PacketNumber, lostBytes, priorInFlight protocol.ByteCount) {
 	defer c.updateStats()
-	c.connStats.PacketsLost.Add(1)
-	c.connStats.BytesLost.Add(uint64(lostBytes))
-
 	// TCP NewReno (RFC6582) says that once a loss occurs, any losses in packets
 	// already sent should be treated as a single loss event, since it's expected.
 	if packetNumber <= c.largestSentAtLastCutback {

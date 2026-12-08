@@ -16,7 +16,7 @@ import (
 // A 0-RTT packet, or one that shares its datagram with handshake packets, is
 // smaller for reasons that end with the handshake; the frame waits for the
 // next packet instead of being dropped.
-func (h *datagramQueue) appendDatagrams(pl payload, maxPayloadSize protocol.ByteCount, limit int, v protocol.Version, full bool) payload {
+func (h *datagramQueue) appendDatagrams(pl payload, maxPayloadSize, maxDatagramFrameSize protocol.ByteCount, limit int, v protocol.Version, full bool) payload {
 	h.sendMx.Lock()
 	removed := false
 	var dropped []int
@@ -31,10 +31,11 @@ func (h *datagramQueue) appendDatagrams(pl payload, maxPayloadSize protocol.Byte
 			f.DataLenPresent = false
 			size = f.Length(v)
 		}
-		if size > maxPayloadSize-pl.length {
-			if full && pl.ack == nil && len(pl.frames) == 0 {
-				// Preserve the existing unreliable path-MTU drop policy only
-				// when the frame cannot fit an otherwise empty packet.
+		tooLarge := size > maxDatagramFrameSize
+		if tooLarge || size > maxPayloadSize-pl.length {
+			if tooLarge || (full && pl.ack == nil && len(pl.frames) == 0) {
+				// A rejected 0-RTT can reduce the peer's datagram limit.
+				// Enforce it independently of this packet's temporary budget.
 				h.sendQueue.PopFront()
 				if h.qlogger != nil {
 					dropped = append(dropped, len(f.Data))

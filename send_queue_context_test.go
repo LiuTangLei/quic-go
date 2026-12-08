@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/quic-go/quic-go/internal/protocol"
+	"github.com/quic-go/quic-go/internal/udp"
 )
 
 type blockedContextSendConn struct {
@@ -34,7 +35,7 @@ func TestSendQueueCloseCancelsBackpressuredWriter(t *testing.T) {
 			c := &blockedContextSendConn{entered: make(chan struct{}, 1)}
 			q := newSendQueue(c)
 			for i := 0; i < count; i++ {
-				b := getPacketBuffer()
+				b := udp.GetPacketBuffer()
 				b.Data = append(b.Data[:0], byte(i))
 				q.Send(b, 0, protocol.ECNUnsupported)
 			}
@@ -47,7 +48,7 @@ func TestSendQueueCloseCancelsBackpressuredWriter(t *testing.T) {
 			}
 			// Include accepted packets which have not been dequeued yet.
 			for range sendQueueCapacity {
-				b := getPacketBuffer()
+				b := udp.GetPacketBuffer()
 				b.Data = append(b.Data[:0], 42)
 				q.Send(b, 0, protocol.ECNUnsupported)
 			}
@@ -75,7 +76,7 @@ func (*failingContextSendConn) contextBatchWriter() func(context.Context, [][]by
 }
 func TestContextSendQueuePreservesActualWriteFailure(t *testing.T) {
 	q := newSendQueue(&failingContextSendConn{})
-	p := getPacketBuffer()
+	p := udp.GetPacketBuffer()
 	p.Data = append(p.Data[:0], 42)
 	q.Send(p, 0, protocol.ECNUnsupported)
 	if err := q.Run(); err == nil || err.Error() != "actual relay failure" {

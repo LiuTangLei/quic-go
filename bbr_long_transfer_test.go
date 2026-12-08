@@ -286,7 +286,6 @@ func runBBRLongTransfer(t *testing.T, cfg bbrLongConfig) {
 	settings := simnet.NodeBiDiLinkSettings{Downlink: simnet.LinkSettings{MTU: 1500}, Uplink: simnet.LinkSettings{MTU: 1500}}
 	clientSocket := network.NewEndpoint(clientAddr, settings)
 	serverSocket := network.NewEndpoint(serverAddr, settings)
-	require.NoError(t, network.Start())
 	defer func() {
 		router.Close()
 		// Closing sockets unblocks any downlink worker waiting for a QUIC

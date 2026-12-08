@@ -76,7 +76,6 @@ func TestBBRSerializedNetworkLossAndIdleRestart(t *testing.T) {
 				defer clientSocket.Close()
 				serverSocket := network.NewEndpoint(serverAddr, simnet.NodeBiDiLinkSettings{LatencyFunc: bbrNetworkLatency(rtt/2, bytesPerSecond)})
 				defer serverSocket.Close()
-				require.NoError(t, network.Start())
 				defer network.Close()
 
 				serverTLS, clientTLS := browserTestTLS(t)

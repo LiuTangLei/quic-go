@@ -12,6 +12,7 @@ import (
 	mockackhandler "github.com/quic-go/quic-go/internal/mocks/ackhandler"
 	"github.com/quic-go/quic-go/internal/monotime"
 	"github.com/quic-go/quic-go/internal/protocol"
+	"github.com/quic-go/quic-go/internal/udp"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 )
@@ -86,7 +87,7 @@ func TestMTUWriteErrorReadyBatchReportsLargestWithoutReplay(t *testing.T) {
 func TestMTUWriteErrorGSOSegmentSizeNotAggregate(t *testing.T) {
 	conn := &batchTestConn{failure: syscall.EMSGSIZE}
 	q := newSendQueue(conn)
-	b := getLargePacketBuffer()
+	b := udp.GetLargePacketBuffer()
 	b.Data = b.Data[:2400]
 	q.Send(b, 1200, protocol.ECNNon)
 	close(q.closeCalled)

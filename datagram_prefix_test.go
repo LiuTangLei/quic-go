@@ -11,8 +11,9 @@ import (
 )
 
 func prefixTestConn(limit int) *Conn {
-	c := &Conn{version: protocol.Version1, peerParams: &wire.TransportParameters{MaxDatagramFrameSize: 65536}, datagramQueue: newDatagramQueue(func() {}, utils.DefaultLogger, nil)}
-	c.appliedPeerParams.Store(c.peerParams)
+	c := &Conn{version: protocol.Version1, datagramQueue: newDatagramQueue(func() {}, utils.DefaultLogger, nil)}
+	c.peerParams.Store(&wire.TransportParameters{MaxDatagramFrameSize: 65536})
+	c.appliedPeerParams.Store(c.peerParams.Load())
 	c.maxPayloadSizeEstimate.Store(uint32(limit))
 	return c
 }
@@ -46,7 +47,7 @@ func TestSendDatagramWithPrefixOwnershipAndLimits(t *testing.T) {
 	if err := c.SendDatagramWithPrefix([]byte{1}, make([]byte, 1199)); err != nil {
 		t.Fatal(err)
 	}
-	c.peerParams.MaxDatagramFrameSize = 0
+	c.appliedPeerParams.Store(&wire.TransportParameters{})
 	if c.SendDatagramWithPrefix([]byte{1}, nil) == nil {
 		t.Fatal("datagrams disabled")
 	}

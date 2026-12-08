@@ -80,7 +80,7 @@ func TestBBRTunnelLiveFlightAndLossAccounting(t *testing.T) {
 	b.OnPacketSent(clock.Now(), 1200, 2, 1200, true)
 	stats.BytesInFlight.Store(0)
 	b.OnCongestionEvent(2, 1200, 1200)
-	if stats.PacketsLost.Load() != 1 || stats.BytesLost.Load() != 1200 || b.bytesInFlight != 0 {
+	if b.sampler.totalBytesLost != 1200 || b.bytesInFlight != 0 {
 		t.Fatal("loss accounting incorrect")
 	}
 	if len(b.sampler.connectionStats.stats) != 0 {

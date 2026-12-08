@@ -49,7 +49,7 @@ func TestHTTPBrowserClientHelloProfile(t *testing.T) {
 		}
 		io.WriteString(w, "hello over profiled HTTP/3")
 	})
-	port := startHTTPServer(t, mux, func(s *http3.Server) { s.TLSConfig = serverTLS })
+	port := startHTTPServer(t, newUDPConnLocalhost(t), mux, func(s *http3.Server) { s.TLSConfig = serverTLS })
 	var verified atomic.Int32
 	tlsConf.VerifyConnection = func(s tls.ConnectionState) error {
 		verified.Add(1)

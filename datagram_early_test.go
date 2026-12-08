@@ -40,7 +40,7 @@ func TestDatagramDrainKeepsFrameForNextPacketDuringHandshake(t *testing.T) {
 	head := &wire.DatagramFrame{DataLenPresent: true, Data: make([]byte, 1000)}
 	require.NoError(t, q.Add(head))
 	// A 0-RTT packet that shares its UDP datagram with the Initial packet.
-	pl := q.appendDatagrams(payload{}, 300, maxDatagramSendQueueLen, protocol.Version1, false)
+	pl := q.appendDatagrams(payload{}, 300, protocol.MaxByteCount, maxDatagramSendQueueLen, protocol.Version1, false)
 	require.Empty(t, pl.frames)
 	require.Same(t, head, q.Peek())
 	select {
@@ -49,12 +49,12 @@ func TestDatagramDrainKeepsFrameForNextPacketDuringHandshake(t *testing.T) {
 	default:
 	}
 	// The next 0-RTT packet has a UDP datagram to itself.
-	pl = q.appendDatagrams(payload{}, 1100, maxDatagramSendQueueLen, protocol.Version1, false)
+	pl = q.appendDatagrams(payload{}, 1100, protocol.MaxByteCount, maxDatagramSendQueueLen, protocol.Version1, false)
 	require.Len(t, pl.frames, 1)
 	require.Same(t, head, pl.frames[0].Frame)
 
 	require.NoError(t, q.Add(&wire.DatagramFrame{DataLenPresent: true, Data: make([]byte, 1000)}))
-	pl = q.appendDatagrams(payload{}, 300, maxDatagramSendQueueLen, protocol.Version1, true)
+	pl = q.appendDatagrams(payload{}, 300, protocol.MaxByteCount, maxDatagramSendQueueLen, protocol.Version1, true)
 	require.Empty(t, pl.frames)
 	require.Nil(t, q.Peek(), "a frame the path cannot carry must not block the queue")
 }

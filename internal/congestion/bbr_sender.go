@@ -289,8 +289,7 @@ func NewBBRSender(clock Clock, rttStats *utils.RTTStats, initialMaxDatagramSize 
 	}
 	// Initialize pacer with pacing rate function (not raw bandwidth estimate)
 	// The pacing rate includes the pacing gain and handles startup properly
-	b.pacer = newPacer()
-	b.pacer.SetMaxDatagramSize(initialMaxDatagramSize)
+	b.pacer = newPacer(initialMaxDatagramSize)
 	b.updateStats()
 	return b
 }
@@ -448,17 +447,12 @@ func (b *bbrSender) OnPacketAcked(number protocol.PacketNumber, ackedBytes proto
 
 func (b *bbrSender) OnCongestionEvent(number protocol.PacketNumber, lostBytes protocol.ByteCount, priorInFlight protocol.ByteCount) {
 	defer b.updateStats()
-	// QUIC reports validated ECN congestion with zero lost bytes. It still
-	// warrants a congestion response, but is not a lost packet.
-	if lostBytes > 0 {
-		b.connStats.PacketsLost.Add(1)
-		b.connStats.BytesLost.Add(uint64(lostBytes))
-	}
 	b.bytesInFlight = max(0, priorInFlight-lostBytes)
 	if b.liveFlightStats {
 		b.bytesInFlight = protocol.ByteCount(b.connStats.BytesInFlight.Load())
 	}
-	// Handle packet loss
+	// ECN signals congestion with zero lost bytes; only real loss enters the sampler.
+	// Connection loss counters belong to the ackhandler, which can undo spurious loss.
 	if lostBytes > 0 {
 		b.sampler.OnPacketLost(number)
 	}

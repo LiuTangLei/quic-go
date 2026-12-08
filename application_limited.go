@@ -17,7 +17,7 @@ func (c *Conn) maybeNotifyApplicationLimited() {
 	if c.retransmissionQueue != nil && c.retransmissionQueue.HasData(protocol.Encryption1RTT) {
 		return
 	}
-	if c.oneRTTStream != nil && c.oneRTTStream.HasData() {
+	if c.cryptoStreamManager != nil && c.cryptoStreamManager.HasData(protocol.Encryption1RTT) {
 		return
 	}
 	if c.datagramQueue != nil && c.datagramQueue.Peek() != nil {

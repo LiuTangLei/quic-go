@@ -10,6 +10,7 @@ import (
 	"github.com/quic-go/quic-go/internal/ackhandler"
 	"github.com/quic-go/quic-go/internal/monotime"
 	"github.com/quic-go/quic-go/internal/protocol"
+	"github.com/quic-go/quic-go/internal/udp"
 	"github.com/quic-go/quic-go/internal/wire"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -18,6 +19,7 @@ import (
 func datagramBatchPacker(t *testing.T, hasReliable bool) *testPacketPacker {
 	ctrl := gomock.NewController(t)
 	tp := newTestPacketPacker(t, ctrl, protocol.PerspectiveServer)
+	tp.packer.SetMaxDatagramFrameSize(protocol.MaxByteCount)
 	tp.ackFramer.EXPECT().GetAckFrame(protocol.Encryption1RTT, gomock.Any(), gomock.Any()).AnyTimes()
 	tp.pnManager.EXPECT().PeekPacketNumber(protocol.PacketNumberSpaceAppData).Return(protocol.PacketNumber(1), protocol.PacketNumberLen2).AnyTimes()
 	tp.pnManager.EXPECT().PopPacketNumber(protocol.PacketNumberSpaceAppData).Return(protocol.PacketNumber(1)).AnyTimes()
@@ -39,7 +41,7 @@ func TestPackReadyDatagramsTogetherWithoutCrossingBoundaries(t *testing.T) {
 	for i := range 8 {
 		tp.datagramQueue.Add(&wire.DatagramFrame{DataLenPresent: true, Data: bytes.Repeat([]byte{byte(i)}, 64)})
 	}
-	buffer := getPacketBuffer()
+	buffer := udp.GetPacketBuffer()
 	defer buffer.Release()
 	p, e := tp.packer.AppendPacket(buffer, 1200, monotime.Now(), protocol.Version1)
 	require.NoError(t, e)
@@ -58,13 +60,13 @@ func TestPackDatagramsKeepNextFrameThatDoesNotFitRemainder(t *testing.T) {
 	next := &wire.DatagramFrame{DataLenPresent: true, Data: make([]byte, 800)}
 	tp.datagramQueue.Add(first)
 	tp.datagramQueue.Add(next)
-	buffer := getPacketBuffer()
+	buffer := udp.GetPacketBuffer()
 	defer buffer.Release()
 	p, e := tp.packer.AppendPacket(buffer, 1200, monotime.Now(), protocol.Version1)
 	require.NoError(t, e)
 	require.Len(t, p.Frames, 1)
 	require.Same(t, next, tp.datagramQueue.Peek())
-	second := getPacketBuffer()
+	second := udp.GetPacketBuffer()
 	defer second.Release()
 	p, e = tp.packer.AppendPacket(second, 1200, monotime.Now(), protocol.Version1)
 	require.NoError(t, e)
@@ -77,7 +79,7 @@ func TestPackDatagramsPreserveReliableDataOpportunity(t *testing.T) {
 	for range 2 {
 		tp.datagramQueue.Add(&wire.DatagramFrame{DataLenPresent: true, Data: make([]byte, 64)})
 	}
-	buffer := getPacketBuffer()
+	buffer := udp.GetPacketBuffer()
 	defer buffer.Release()
 	p, e := tp.packer.AppendPacket(buffer, 1200, monotime.Now(), protocol.Version1)
 	require.NoError(t, e)
@@ -101,7 +103,7 @@ func TestPackDatagramsDropsOnlyAnOversizedEmptyPacketHead(t *testing.T) {
 	tp.datagramQueue.Add(&wire.DatagramFrame{DataLenPresent: true, Data: make([]byte, 2000)})
 	next := &wire.DatagramFrame{DataLenPresent: true, Data: make([]byte, 64)}
 	tp.datagramQueue.Add(next)
-	buffer := getPacketBuffer()
+	buffer := udp.GetPacketBuffer()
 	defer buffer.Release()
 	p, e := tp.packer.AppendPacket(buffer, 1200, monotime.Now(), protocol.Version1)
 	require.NoError(t, e)
@@ -120,7 +122,7 @@ func TestDatagramBatchUsesImmutablePublishedParameters(t *testing.T) {
 	require.ErrorAs(t, e, &large)
 	require.Zero(t, n)
 	require.Nil(t, c.datagramQueue.Peek())
-	c.peerParams = nil // the public API must not read mutable handshake storage
+	c.peerParams.Store(nil) // the public API must not read mutable handshake storage
 	n, e = c.SendDatagramsWithPrefix(nil, [][]byte{{1, 2, 3}})
 	require.NoError(t, e)
 	require.Equal(t, 1, n)
