@@ -29,4 +29,4 @@ tool (
 	go.uber.org/mock/mockgen
 )
 
-replace github.com/refraction-networking/utls => github.com/LiuTangLei/utls v1.8.3-quic.1
+replace github.com/refraction-networking/utls => github.com/LiuTangLei/utls v1.8.3-quic.2

@@ -1,5 +1,5 @@
-github.com/LiuTangLei/utls v1.8.3-quic.1 h1:VIOXeUMITdHsnupn7s6Nm6HO+QfM6s6HNyyYTxkdqRs=
-github.com/LiuTangLei/utls v1.8.3-quic.1/go.mod h1:rc/ctWeKlh9LSk5k90KlSPcwF7P6D31mn/9GI2NAfBI=
+github.com/LiuTangLei/utls v1.8.3-quic.2 h1:rTRzRTs2V0OHO3Bky6SwLcie2O4Nrlw4qrThM96Wx4Y=
+github.com/LiuTangLei/utls v1.8.3-quic.2/go.mod h1:rc/ctWeKlh9LSk5k90KlSPcwF7P6D31mn/9GI2NAfBI=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/google/go-cmp v0.6.0 h1:ofyhxvXcZhMsU5ulbFiLKl/XBFqE1GSq7atu8tAmTRI=
 github.com/google/go-cmp v0.6.0/go.mod h1:17dUlkBOakJ0+DkrSSNjCkIjxS6bF9zb3elmeNGIjoY=
