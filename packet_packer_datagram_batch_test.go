@@ -127,3 +127,93 @@ func TestDatagramBatchUsesImmutablePublishedParameters(t *testing.T) {
 	require.NoError(t, e)
 	require.Equal(t, 1, n)
 }
+
+func TestPackDatagramsAlternateWithFullStreams(t *testing.T) {
+	for _, retry := range []bool{false, true} {
+		t.Run(map[bool]string{false: "new", true: "retransmit"}[retry], func(t *testing.T) {
+			tp := datagramBatchPacker(t, false)
+			f := newTestFramer()
+			tp.packer.framer = f
+			s := NewMockStreamFrameGetter(gomock.NewController(t))
+			s.EXPECT().priority().Return(defaultUrgency, true, uint32(0)).AnyTimes()
+			const count = maxDatagramSendQueueLen
+			for i := range count {
+				require.NoError(t, tp.datagramQueue.Add(&wire.DatagramFrame{Data: bytes.Repeat([]byte{byte(i)}, 1136)}))
+				sf := ackhandler.StreamFrame{Frame: &wire.StreamFrame{StreamID: 4, Offset: protocol.ByteCount(i * 1136), Data: make([]byte, 1136), DataLenPresent: true}}
+				if retry {
+					s.EXPECT().popRetransmissionFrame(gomock.Any(), protocol.Version1).Return(sf, true)
+				} else {
+					s.EXPECT().popStreamFrame(gomock.Any(), protocol.Version1).Return(sf, nil, sendStateReady)
+				}
+			}
+			if retry {
+				f.AddStreamWithRetransmission(4, s)
+			} else {
+				f.AddActiveStream(4, s)
+			}
+			for i := range count {
+				d := packMixedPacket(t, tp)
+				require.Len(t, d.Frames, 1)
+				require.Equal(t, byte(i), d.Frames[0].Frame.(*wire.DatagramFrame).Data[0])
+				require.Empty(t, d.StreamFrames)
+				p := packMixedPacket(t, tp)
+				require.Len(t, p.StreamFrames, 1)
+				require.Equal(t, protocol.ByteCount(i*1136), p.StreamFrames[0].Frame.Offset)
+				require.Empty(t, p.Frames)
+			}
+			require.Nil(t, tp.datagramQueue.Peek())
+		})
+	}
+}
+
+func TestStreamTurnWithDatagram(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		streamBytes int
+	}{{"blocked", 0}, {"fits", 3}, {"needs_length", 47}} {
+		t.Run(tc.name, func(t *testing.T) {
+			tp := datagramBatchPacker(t, false)
+			f := newTestFramer()
+			tp.packer.framer = f
+			s := NewMockStreamFrameGetter(gomock.NewController(t))
+			s.EXPECT().priority().Return(defaultUrgency, true, uint32(0)).AnyTimes()
+			if tc.streamBytes == 0 {
+				s.EXPECT().popStreamFrame(gomock.Any(), protocol.Version1).Return(ackhandler.StreamFrame{}, nil, sendStateConnBlocked)
+			} else {
+				stream := &wire.StreamFrame{StreamID: 4, DataLenPresent: true, Data: make([]byte, tc.streamBytes)}
+				s.EXPECT().popStreamFrame(gomock.Any(), protocol.Version1).Return(ackhandler.StreamFrame{Frame: stream}, nil, sendStateIdle)
+			}
+			f.AddActiveStream(4, s)
+			for range 2 {
+				require.NoError(t, tp.datagramQueue.Add(&wire.DatagramFrame{Data: make([]byte, 1136)}))
+			}
+			require.Empty(t, packMixedPacket(t, tp).StreamFrames)
+			p := packMixedPacket(t, tp)
+			switch tc.name {
+			case "blocked":
+				require.Empty(t, p.StreamFrames)
+				require.Len(t, p.Frames, 1)
+			case "fits":
+				require.Len(t, p.StreamFrames, 1)
+				require.Len(t, p.Frames, 1)
+				require.True(t, p.Frames[0].Frame.(*wire.DatagramFrame).DataLenPresent)
+			case "needs_length":
+				// Only the length-less form would fit. It cannot precede a STREAM.
+				require.Len(t, p.StreamFrames, 1)
+				require.Empty(t, p.Frames)
+				require.Len(t, packMixedPacket(t, tp).Frames, 1)
+			}
+			require.Nil(t, tp.datagramQueue.Peek())
+		})
+	}
+}
+
+func packMixedPacket(t *testing.T, tp *testPacketPacker) shortHeaderPacket {
+	t.Helper()
+	b := udp.GetPacketBuffer()
+	defer b.Release()
+	p, err := tp.packer.AppendPacket(b, 1200, monotime.Now(), protocol.Version1)
+	require.NoError(t, err)
+	require.LessOrEqual(t, len(b.Data), 1200)
+	return p
+}

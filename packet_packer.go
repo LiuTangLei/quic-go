@@ -143,6 +143,7 @@ type packetPacker struct {
 	rand                rand.Rand
 
 	numNonAckElicitingAcks int
+	preferStream           bool
 	qlogger                qlogwriter.Recorder
 }
 
@@ -692,21 +693,36 @@ func (p *packetPacker) composeNextPacket(
 		}
 	}
 
+	// One near-MTU DATAGRAM can crowd out even a single STREAM byte.
+	// After that happens, let the framer (retransmissions first) use the
+	// next eligible packet first. A blocked stream still leaves room for
+	// DATAGRAMs, and small frames can continue sharing the same packet.
+	streamFirst := p.preferStream && hasData && maxPayloadSize-pl.length >= protocol.MinStreamFrameSize
+	if streamFirst {
+		p.preferStream = false
+		var added protocol.ByteCount
+		pl.frames, pl.streamFrames, added = p.framer.AppendStreamFrames(pl.frames, pl.streamFrames, maxPayloadSize-pl.length, v)
+		pl.length += added
+	}
+
 	var lastDatagram *wire.DatagramFrame
 	if p.datagramQueue != nil {
 		startLen := len(pl.frames)
 		limit := maxDatagramSendQueueLen
 		if hasData || hasRetransmission {
-			limit = 1 // preserve reliable stream progress alongside tunnel datagrams
+			limit = 1
 		}
 		pl = p.datagramQueue.appendDatagrams(pl, maxPayloadSize, p.maxDatagramFrameSize, limit, v, full)
 		pl.numDatagramFrames += len(pl.frames) - startLen
 		if len(pl.frames) > startLen {
 			lastDatagram = pl.frames[len(pl.frames)-1].Frame.(*wire.DatagramFrame)
+			if hasData && !streamFirst && maxPayloadSize-pl.length < protocol.MinStreamFrameSize {
+				p.preferStream = true
+			}
 		}
 	}
 
-	if hasData {
+	if hasData && !streamFirst {
 		var lengthAdded protocol.ByteCount
 		startLen := len(pl.frames)
 		pl.frames, pl.streamFrames, lengthAdded = p.framer.AppendStreamFrames(pl.frames, pl.streamFrames, maxPayloadSize-pl.length, v)

@@ -27,13 +27,14 @@ func (h *datagramQueue) appendDatagrams(pl payload, maxPayloadSize, maxDatagramF
 		f := h.sendQueue.PeekFront()
 		f.DataLenPresent = true
 		size := f.Length(v)
-		if size > maxPayloadSize-pl.length {
+		// STREAMs are always serialized last, even when scheduled first.
+		if size > maxPayloadSize-pl.length && len(pl.streamFrames) == 0 {
 			f.DataLenPresent = false
 			size = f.Length(v)
 		}
 		tooLarge := size > maxDatagramFrameSize
 		if tooLarge || size > maxPayloadSize-pl.length {
-			if tooLarge || (full && pl.ack == nil && len(pl.frames) == 0) {
+			if tooLarge || (full && pl.ack == nil && len(pl.frames) == 0 && len(pl.streamFrames) == 0) {
 				// A rejected 0-RTT can reduce the peer's datagram limit.
 				// Enforce it independently of this packet's temporary budget.
 				h.sendQueue.PopFront()
