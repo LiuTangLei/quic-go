@@ -1,12 +1,14 @@
 package ackhandler
 
 import (
+	"slices"
+	"testing"
+	"time"
+
 	"github.com/quic-go/quic-go/internal/congestion"
 	"github.com/quic-go/quic-go/internal/monotime"
 	"github.com/quic-go/quic-go/internal/protocol"
 	"github.com/quic-go/quic-go/internal/utils"
-	"testing"
-	"time"
 )
 
 type samplingRecorder struct {
@@ -20,6 +22,7 @@ func (r *samplingRecorder) OnPacketSent(at monotime.Time, flight protocol.ByteCo
 }
 func (r *samplingRecorder) OnPacketDiscarded(pn protocol.PacketNumber) {
 	r.discarded = append(r.discarded, pn)
+	r.SendAlgorithmWithDebugInfos.(interface{ OnPacketDiscarded(protocol.PacketNumber) }).OnPacketDiscarded(pn)
 }
 
 func TestBBRSamplerNumbersDistinctAcrossPacketSpaces(t *testing.T) {
@@ -44,5 +47,36 @@ func TestBBRSamplerNumbersDistinctAcrossPacketSpaces(t *testing.T) {
 	h.MigratedPath(now.Add(time.Second), 1200)
 	if h.congestion.GetCongestionWindow() != 32*1200 || !h.congestion.InSlowStart() {
 		t.Fatal("migration lost BBR policy or old MTU/window survived")
+	}
+}
+
+func TestBBRSamplerDiscardsProbesAndRetry(t *testing.T) {
+	stats := new(utils.ConnectionStats)
+	h := NewSentPacketHandler(0, 1200, utils.NewRTTStats(), stats, true, false, nil, protocol.PerspectiveClient, nil, utils.DefaultLogger).(*sentPacketHandler)
+	recorder := &samplingRecorder{SendAlgorithmWithDebugInfos: h.congestion}
+	h.congestion = recorder
+	var tracker packetTracker
+	now := monotime.Now()
+	send := func(level protocol.EncryptionLevel) {
+		pn := h.PopPacketNumber(level.PacketNumberSpace())
+		h.SentPacket(now, pn, protocol.InvalidPacketNumber, nil, []Frame{tracker.NewPingFrame(pn)}, level, protocol.ECNNon, 1200, false, false)
+	}
+	send(protocol.EncryptionInitial)
+	send(protocol.Encryption0RTT)
+	h.ResetForRetry(now.Add(20 * time.Millisecond))
+	if h.bytesInFlight != 0 || stats.BytesInFlight.Load() != 0 {
+		t.Fatal("Retry retained in-flight bytes")
+	}
+	for range 100 {
+		send(protocol.Encryption1RTT)
+		if !h.QueueProbePacket(protocol.PacketNumberSpaceAppData) {
+			t.Fatal("missing probe")
+		}
+	}
+	if !slices.Equal(recorder.sent, recorder.discarded) || !slices.Equal(recorder.sent, tracker.Lost) {
+		t.Fatal("each abandoned packet must discard its sample and requeue its frames exactly once")
+	}
+	if h.bytesInFlight != 0 || stats.BytesInFlight.Load() != 0 || stats.PacketsLost.Load() != 0 || stats.BytesLost.Load() != 0 {
+		t.Fatal("discarded samples should not remain in flight or count as congestion loss")
 	}
 }
