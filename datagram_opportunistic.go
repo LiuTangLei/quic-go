@@ -40,10 +40,7 @@ func (c *Conn) TrySendDatagramsWithPrefix(prefix []byte, payloads [][]byte) (boo
 		return false, nil
 	}
 	for _, p := range payloads {
-		data := make([]byte, len(prefix)+len(p))
-		copy(data, prefix)
-		copy(data[len(prefix):], p)
-		q.sendQueue.PushBack(&wire.DatagramFrame{DataLenPresent: true, Data: data})
+		q.sendQueue.PushBack(wire.NewSendDatagram(prefix, p))
 	}
 	q.sendMx.Unlock()
 	q.hasData()

@@ -41,6 +41,7 @@ func (h *datagramQueue) appendDatagrams(pl payload, maxPayloadSize, maxDatagramF
 				if h.qlogger != nil {
 					dropped = append(dropped, len(f.Data))
 				}
+				f.PutBack()
 				removed = true
 				continue
 			}

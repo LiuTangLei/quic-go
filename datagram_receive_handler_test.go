@@ -8,7 +8,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/quic-go/quic-go/internal/monotime"
+	"github.com/quic-go/quic-go/internal/protocol"
+	"github.com/quic-go/quic-go/internal/utils"
 	"github.com/quic-go/quic-go/internal/wire"
+	"github.com/quic-go/quic-go/qlog"
+
+	"github.com/stretchr/testify/require"
 )
 
 func receiveHandlerTestConn() *Conn {
@@ -131,6 +137,74 @@ func TestParsedDatagramDoesNotOutliveBorrowedPacket(t *testing.T) {
 			}
 			if !bytes.Equal(taken, []byte{7, 8, 9}) {
 				t.Fatalf("retained packet storage: %v", taken)
+			}
+		})
+	}
+}
+
+func TestDatagramParserReuseAndTrace(t *testing.T) {
+	for _, invalid := range []bool{false, true} {
+		c := receiveHandlerTestConn()
+		c.frameParser = *wire.NewFrameParser(true, false, false)
+		c.logger = utils.DefaultLogger
+		// The parser reuses this descriptor during handleFrames.
+		frame, _, err := c.frameParser.ParseDatagramFrame(0x30, []byte{1}, c.version)
+		require.NoError(t, err)
+		a := []byte{7, 8}
+		if invalid {
+			a = make([]byte, int(wire.MaxDatagramSize)+1)
+		}
+		raw, err := (&wire.DatagramFrame{Data: a, DataLenPresent: true}).Append(nil, c.version)
+		require.NoError(t, err)
+		raw = append(raw, 0x30, 9)
+		var logged []qlog.Frame
+		_, _, _, err = c.handleFrames(raw, protocol.ConnectionID{}, protocol.Encryption1RTT, func(f []qlog.Frame) { logged = f }, monotime.Now())
+		clear(raw)
+		require.Nil(t, frame.Data, "the parser retained a decrypted packet")
+		require.Len(t, logged, 2)
+		require.Equal(t, int64(len(a)), logged[0].Frame.(*qlog.DatagramFrame).Length)
+		require.Equal(t, int64(1), logged[1].Frame.(*qlog.DatagramFrame).Length)
+		n, _, _ := c.DatagramReceiveQueueStats()
+		if invalid {
+			require.Error(t, err)
+			require.Zero(t, n, "frames following the failure are for tracing only")
+			continue
+		}
+		require.NoError(t, err)
+		require.Equal(t, 2, n)
+		for _, want := range [][]byte{a, {9}} {
+			got, err := c.ReceiveDatagram(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, want, got)
+		}
+	}
+}
+
+func BenchmarkDatagramReceiveDispatch(b *testing.B) {
+	for _, queue := range []bool{false, true} {
+		b.Run(map[bool]string{false: "handler", true: "queue"}[queue], func(b *testing.B) {
+			c := receiveHandlerTestConn()
+			c.frameParser = *wire.NewFrameParser(true, false, false)
+			c.logger = utils.DefaultLogger
+			if !queue {
+				if err := c.SetDatagramReceiveHandler(func([]byte) bool { return true }); err != nil {
+					b.Fatal(err)
+				}
+			}
+			raw := make([]byte, 1201)
+			raw[0] = 0x30
+			now := monotime.Now()
+			b.ReportAllocs()
+			for b.Loop() {
+				_, _, _, err := c.handleFrames(raw, protocol.ConnectionID{}, protocol.Encryption1RTT, nil, now)
+				if err != nil {
+					b.Fatal(err)
+				}
+				if queue {
+					if _, err := c.ReceiveDatagram(b.Context()); err != nil {
+						b.Fatal(err)
+					}
+				}
 			}
 		})
 	}
