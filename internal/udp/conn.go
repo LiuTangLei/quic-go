@@ -139,13 +139,36 @@ func BasicPacketConn(c Conn) net.PacketConn {
 
 var _ Conn = &basicConn{}
 
+// exchangingReader is only used by portable packet bridges. On success the
+// reader takes ownership of spare and returns exclusive storage of the same
+// capacity (possibly spare itself). On error it must not retain spare.
+type exchangingReader interface {
+	ReadQUICPacket(spare []byte) ([]byte, net.Addr, error)
+}
+
 func (c *basicConn) ReadPacket() (Packet, error) {
 	buffer := GetPacketBuffer()
 	// The packet size should not exceed protocol.MaxPacketBufferSize bytes.
 	// Larger packets are truncated and will fail decryption.
 	buffer.Data = buffer.Data[:protocol.MaxPacketBufferSize]
-	n, addr, err := c.ReadFrom(buffer.Data)
+	var n int
+	var addr net.Addr
+	var err error
+	if reader, ok := c.PacketConn.(exchangingReader); ok {
+		var data []byte
+		data, addr, err = reader.ReadQUICPacket(buffer.Data)
+		if err == nil {
+			if cap(data) != cap(buffer.Data) {
+				return Packet{}, io.ErrShortBuffer
+			}
+			n = len(data)
+			buffer.Data = data[:cap(data)]
+		}
+	} else {
+		n, addr, err = c.ReadFrom(buffer.Data)
+	}
 	if err != nil {
+		buffer.Release()
 		return Packet{}, err
 	}
 	return Packet{
