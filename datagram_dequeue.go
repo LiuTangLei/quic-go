@@ -27,12 +27,13 @@ func (h *datagramQueue) appendDatagrams(pl payload, maxPayloadSize protocol.Byte
 		f := h.sendQueue.PeekFront()
 		f.DataLenPresent = true
 		size := f.Length(v)
-		if size > maxPayloadSize-pl.length {
+		// STREAMs are always serialized last, even when scheduled first.
+		if size > maxPayloadSize-pl.length && len(pl.streamFrames) == 0 {
 			f.DataLenPresent = false
 			size = f.Length(v)
 		}
 		if size > maxPayloadSize-pl.length {
-			if full && pl.ack == nil && len(pl.frames) == 0 {
+			if full && pl.ack == nil && len(pl.frames) == 0 && len(pl.streamFrames) == 0 {
 				// Preserve the existing unreliable path-MTU drop policy only
 				// when the frame cannot fit an otherwise empty packet.
 				h.sendQueue.PopFront()
