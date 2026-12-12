@@ -77,7 +77,9 @@ func BenchmarkHTTPDatagramPrefixCopy(b *testing.B) {
 				if err != nil {
 					b.Fatal(err)
 				}
+				frame := c.datagramQueue.Peek()
 				c.datagramQueue.Pop()
+				frame.PutBack()
 			}
 		})
 	}

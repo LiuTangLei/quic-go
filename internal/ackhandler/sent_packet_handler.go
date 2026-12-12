@@ -331,6 +331,18 @@ func (h *sentPacketHandler) SentPacket(
 	p.SendTime = t
 	p.EncryptionLevel = encLevel
 	p.Length = size
+	// The packet has been serialized and logged. DATAGRAMs form the
+	// trailing run of frames and have no ACK/loss callbacks. Keep their
+	// slots for ack-eliciting accounting, but release the payload now.
+	for i := len(frames) - 1; i >= 0; i-- {
+		f, ok := frames[i].Frame.(*wire.DatagramFrame)
+		if !ok || frames[i].Handler != nil {
+			break
+		}
+		if f.PutBack() {
+			frames[i].Frame = nil
+		}
+	}
 	p.Frames = frames
 	p.LargestAcked = largestAcked
 	p.StreamFrames = streamFrames

@@ -17,10 +17,12 @@ var MaxDatagramSize protocol.ByteCount = 16383
 type DatagramFrame struct {
 	DataLenPresent bool
 	Data           []byte
+	sendBuffer     *sendDatagramBuffer
 }
 
 func parseDatagramFrame(b []byte, typ FrameType, v protocol.Version) (*DatagramFrame, int, error) {
-	f, n, err := parseDatagramFrameBorrowed(b, typ, v)
+	f := &DatagramFrame{}
+	n, err := parseDatagramFrameBorrowed(f, b, typ, v)
 	if err != nil {
 		return nil, n, err
 	}
@@ -33,10 +35,9 @@ func parseDatagramFrame(b []byte, typ FrameType, v protocol.Version) (*DatagramF
 
 // parseDatagramFrameBorrowed is used by the synchronous connection receive
 // loop. The decrypted packet owns the bytes until frame handling returns.
-func parseDatagramFrameBorrowed(b []byte, typ FrameType, _ protocol.Version) (*DatagramFrame, int, error) {
+func parseDatagramFrameBorrowed(f *DatagramFrame, b []byte, typ FrameType, _ protocol.Version) (int, error) {
 	startLen := len(b)
-	f := &DatagramFrame{}
-	f.DataLenPresent = uint64(typ)&0x1 > 0
+	*f = DatagramFrame{DataLenPresent: uint64(typ)&0x1 > 0}
 
 	var length uint64
 	if f.DataLenPresent {
@@ -44,17 +45,17 @@ func parseDatagramFrameBorrowed(b []byte, typ FrameType, _ protocol.Version) (*D
 		var l int
 		length, l, err = quicvarint.Parse(b)
 		if err != nil {
-			return nil, 0, replaceUnexpectedEOF(err)
+			return 0, replaceUnexpectedEOF(err)
 		}
 		b = b[l:]
 		if length > uint64(len(b)) {
-			return nil, 0, io.EOF
+			return 0, io.EOF
 		}
 	} else {
 		length = uint64(len(b))
 	}
 	f.Data = b[:length:length]
-	return f, startLen - len(b) + int(length), nil
+	return startLen - len(b) + int(length), nil
 }
 
 func (f *DatagramFrame) Append(b []byte, _ protocol.Version) ([]byte, error) {

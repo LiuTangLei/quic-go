@@ -2015,12 +2015,13 @@ func (c *Conn) handleFrames(
 			if log != nil {
 				frames = append(frames, toQlogFrame(datagramFrame))
 			}
-			// an error occurred handling a previous frame, don't handle the current frame
-			if skipHandling {
-				continue
+			if !skipHandling {
+				wire.LogFrame(c.logger, datagramFrame, false)
+				handleErr = c.handleDatagramFrame(datagramFrame)
 			}
-			wire.LogFrame(c.logger, datagramFrame, false)
-			handleErr = c.handleDatagramFrame(datagramFrame)
+			// The parser reuses this descriptor. Don't retain the decrypted
+			// packet even if only tracing after an earlier frame error.
+			datagramFrame.Data = nil
 		} else {
 			frame, l, err := c.frameParser.ParseLessCommonFrame(frameType, data, c.version)
 			if err != nil {
@@ -3327,7 +3328,6 @@ func (c *Conn) SendDatagramWithPrefix(prefix, p []byte) error {
 		return errors.New("datagram support disabled")
 	}
 
-	f := &wire.DatagramFrame{DataLenPresent: true}
 	// The payload size estimate is conservative.
 	// Under many circumstances we could send a few more bytes.
 	maxDataLen := c.maxDatagramDataLen(params)
@@ -3335,10 +3335,12 @@ func (c *Conn) SendDatagramWithPrefix(prefix, p []byte) error {
 	if protocol.ByteCount(len(prefix)) > maxDataLen || protocol.ByteCount(len(p)) > maxDataLen-protocol.ByteCount(len(prefix)) {
 		return &DatagramTooLargeError{MaxDatagramPayloadSize: int64(maxDataLen)}
 	}
-	f.Data = make([]byte, len(prefix)+len(p))
-	copy(f.Data, prefix)
-	copy(f.Data[len(prefix):], p)
-	return c.datagramQueue.Add(f)
+	f := wire.NewSendDatagram(prefix, p)
+	if err := c.datagramQueue.Add(f); err != nil {
+		f.PutBack()
+		return err
+	}
+	return nil
 }
 
 // ReceiveDatagram gets a message received in a QUIC datagram, as specified in RFC 9221.

@@ -2127,3 +2127,48 @@ func benchmarkSendAndAcknowledge(b *testing.B, ackEvery, inFlight int) {
 		}
 	}
 }
+
+func TestSentDatagramOwnershipAndRecovery(t *testing.T) {
+	for _, mixed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("mixed=%t", mixed), func(t *testing.T) {
+			stats := new(utils.ConnectionStats)
+			h := NewSentPacketHandler(0, 1250, utils.NewRTTStats(), stats, true, false, nil, protocol.PerspectiveClient, nil, utils.DefaultLogger).(*sentPacketHandler)
+			var tracker packetTracker
+			now := monotime.Now()
+			for i := range 2 {
+				pn := h.PopPacketNumber(protocol.PacketNumberSpaceAppData)
+				var frames []Frame
+				if mixed {
+					frames = append(frames, tracker.NewPingFrame(pn))
+				}
+				for range 2 {
+					frames = append(frames, Frame{Frame: wire.NewSendDatagram([]byte{0}, []byte{7, 8, 9})})
+				}
+				h.SentPacket(now, pn, protocol.InvalidPacketNumber, nil, frames, protocol.Encryption1RTT, protocol.ECNNon, 1200, false, false)
+				_, packet := h.hist.FirstOutstanding(protocol.PacketNumberSpaceAppData)
+				require.NotNil(t, packet)
+				require.True(t, packet.IsAckEliciting())
+				require.Equal(t, uint64(1200), stats.BytesInFlight.Load())
+				for _, slot := range packet.Frames[len(packet.Frames)-2:] {
+					require.Nil(t, slot.Frame)
+					require.Nil(t, slot.Handler)
+				}
+				now = now.Add(time.Millisecond)
+				if i == 0 {
+					acked, err := h.ReceivedAck(&wire.AckFrame{AckRanges: ackRanges(pn)}, protocol.Encryption1RTT, now)
+					require.NoError(t, err)
+					require.True(t, acked)
+					if mixed {
+						require.Equal(t, []protocol.PacketNumber{pn}, tracker.Acked)
+					}
+				} else {
+					require.True(t, h.QueueProbePacket(protocol.PacketNumberSpaceAppData))
+					if mixed {
+						require.Equal(t, []protocol.PacketNumber{pn}, tracker.Lost)
+					}
+				}
+				require.Zero(t, stats.BytesInFlight.Load())
+			}
+		})
+	}
+}
