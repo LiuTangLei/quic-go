@@ -47,6 +47,23 @@ A conservative recovery-undo helper is tested for transports that can prove an e
 
 Pacing burst quantization follows this QUIC stack's datagram scheduler, not Linux TCP GSO/TSO internals. It is not appropriate to compare an individual implementation constant to a TCP module and infer identical packet trains. Pacing or RTT precision is also limited by the host scheduler.
 
+## Loss feedback between ACKs
+
+A QUIC loss timer can report a missing packet without delivering a new ACK.
+When that loss crosses the existing ProbeBW threshold, the sender now applies
+the new pacing gain and in-flight bound immediately, with zero ACK credit.
+An application-limited probe still ends on excess loss without deriving a
+long-term cap from an underfilled flight.
+
+`TestBBRv3LossTimerProbeFeedback` replays an 8 Mbit/s model with a 50 ms
+minimum RTT. One 1,200-byte loss in a 48,000-byte send flight (2.5%) at
+100 ms RTT changes pacing from 9.9 to 7.128 Mbit/s at the timer event.
+The loaded sender pauses above its new 47,755-byte window and can send again
+after five more ACKs. The 50 ms case retains its low-delay threshold, and the
+lossless 50 ms and 100 ms cases retain their probe rate and window. These are
+deterministic controller outputs. WAN throughput and fairness require separate
+path measurements.
+
 ## End-to-end regression coverage
 
 `TestBBRv3RealQUICDuplexAndIdle` opens real loopback QUIC sockets and verifies **10 MiB in each direction** per scenario, including four simultaneous bidirectional streams and an application-idle interval longer than the ProbeRTT interval. It repeats with a deterministic dropped packet every 97 received datagrams on **both** endpoints. SHA-256 checks guard data integrity, both live connections must report `bbr-v3`, and the loss-injection case asserts that packets were actually dropped.

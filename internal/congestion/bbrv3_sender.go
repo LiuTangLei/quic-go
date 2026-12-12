@@ -406,6 +406,10 @@ func (b *bbrv3Sender) OnCongestionEvent(number protocol.PacketNumber, lostBytes,
 		prefix := protocol.ByteCount((threshold*float64(previousFlight) - float64(previousLost)) / (1 - threshold))
 		atLoss := previousFlight + min(size, max(0, prefix))
 		b.handleInflightTooHigh(b.clock.Now(), atLoss, state.isAppLimited)
+		// The loss timer can fire without an ACK. Apply the new pacing
+		// gain and inflight bound before the next send, with no ACK credit.
+		b.updateControl(0)
+		return
 	}
 	b.updateStats()
 }
